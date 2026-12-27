@@ -21,7 +21,7 @@ jobs:
           echo "KC=$KC" >> $GITHUB_ENV
           ls -lh "$KC"
 
-      - name: Ghidra forced disassemble
+      - name: Ghidra forced disassemble + debug
         run: |
           wget -q --retry-connrefused --waitretry=5 --timeout=60 -O ghidra.zip \
             https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip \
@@ -34,20 +34,19 @@ jobs:
           known = toAddr("0xfffffff00a2632bc")
           print("Force disassemble %s" % known)
           disassemble(known)
-          print("Force disassemble %s" % known)
-disassemble(known)
 
-listing = currentProgram.getListing()
-addr = known
-print("--- first 30 instructions ---")
-for i in range(30):
-    insn = listing.getInstructionAt(addr)
-    if insn is None:
-        print("No instruction at %s" % addr)
-        break
-    print("%s: %s" % (insn.getAddress(), insn))
-    addr = insn.getMaxAddress().next()
-print("--- end debug ---")
+          listing = currentProgram.getListing()
+          addr = known
+          print("--- first 30 instructions ---")
+          for i in range(30):
+              insn = listing.getInstructionAt(addr)
+              if insn is None:
+                  print("No instruction at %s" % addr)
+                  break
+              print("%s: %s" % (insn.getAddress(), insn))
+              addr = insn.getMaxAddress().next()
+          print("--- end debug ---")
+
           func = getFunctionContaining(known)
           if func is None:
               createFunction(known, "host_stats_candidate")
@@ -62,7 +61,6 @@ print("--- end debug ---")
                   if m.startswith("ADRP") or m.startswith("LDR") or m.startswith("ADD"):
                       lines.append("%s: %s" % (insn.getAddress(), insn))
           else:
-              listing = currentProgram.getListing()
               addr = known
               for _ in range(100):
                   insn = listing.getInstructionAt(addr)
