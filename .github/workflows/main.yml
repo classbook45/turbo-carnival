@@ -28,7 +28,6 @@ jobs:
             || wget -q -O ghidra.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.0.3_build/ghidra_11.0.3_PUBLIC_20240410.zip
           unzip -q ghidra.zip
           GHIDRA_DIR=$(find . -maxdepth 1 -type d -name 'ghidra_*_PUBLIC' | head -1)
-          echo "GHIDRA=$GHIDRA_DIR" >> $GITHUB_ENV
 
           cat > ExportHostStats.java << 'EOF'
           import ghidra.app.script.GhidraScript;
@@ -41,11 +40,11 @@ jobs:
           public class ExportHostStats extends GhidraScript {
               public void run() throws Exception {
                   Address str = findBytes(null, "host_statistics64".getBytes(), null);
-                  if (str == null) return;
+                  if (str == null) { println("NO_STRING"); return; }
                   Reference[] refs = getReferencesTo(str);
-                  if (refs.length == 0) return;
+                  if (refs.length == 0) { println("NO_XREF"); return; }
                   Function func = getFunctionContaining(refs[0].getFromAddress());
-                  if (func == null) return;
+                  if (func == null) { println("NO_FUNC"); return; }
 
                   List<String> lines = new ArrayList<>();
                   InstructionIterator it = currentProgram.getListing().getInstructions(func.getBody(), true);
@@ -67,7 +66,7 @@ jobs:
                   }
 
                   PrintWriter out = new PrintWriter("profile.m");
-                  out.println("// ADRP/LDR/ADD candidates: " + lines.size());
+                  out.println("// candidates: " + lines.size());
                   for (String l : lines) out.println("// " + l);
                   out.println("{");
                   out.println("    .identifier = \"ipad13,18-24A5355q\",");
@@ -96,11 +95,12 @@ jobs:
             -import "$KC" \
             -postScript ExportHostStats.java \
             -scriptPath . \
-            -deleteProject || true
+            -analysisTimeoutPerFile 600 \
+            -deleteProject \
+            || true
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: profile.m
           path: profile.m
-  
