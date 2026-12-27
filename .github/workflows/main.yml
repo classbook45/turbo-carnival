@@ -21,7 +21,7 @@ jobs:
           echo "KC=$KC" >> $GITHUB_ENV
           ls -lh "$KC"
 
-      - name: Ghidra forced disassemble + debug
+      - name: Ghidra forced disassemble
         run: |
           wget -q --retry-connrefused --waitretry=5 --timeout=60 -O ghidra.zip \
             https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip \
@@ -37,8 +37,8 @@ jobs:
 
           listing = currentProgram.getListing()
           addr = known
-          print("--- first 30 instructions ---")
-          for i in range(30):
+          print("--- first 40 instructions ---")
+          for i in range(40):
               insn = listing.getInstructionAt(addr)
               if insn is None:
                   print("No instruction at %s" % addr)
@@ -47,29 +47,16 @@ jobs:
               addr = insn.getMaxAddress().next()
           print("--- end debug ---")
 
-          func = getFunctionContaining(known)
-          if func is None:
-              createFunction(known, "host_stats_candidate")
-              func = getFunctionContaining(known)
-
           lines = []
-          if func is not None:
-              it = currentProgram.getListing().getInstructions(func.getBody(), True)
-              while it.hasNext():
-                  insn = it.next()
-                  m = insn.getMnemonicString()
-                  if m.startswith("ADRP") or m.startswith("LDR") or m.startswith("ADD"):
-                      lines.append("%s: %s" % (insn.getAddress(), insn))
-          else:
-              addr = known
-              for _ in range(100):
-                  insn = listing.getInstructionAt(addr)
-                  if insn is None:
-                      break
-                  m = insn.getMnemonicString()
-                  if m.startswith("ADRP") or m.startswith("LDR") or m.startswith("ADD"):
-                      lines.append("%s: %s" % (insn.getAddress(), insn))
-                  addr = insn.getMaxAddress().next()
+          addr = known
+          for _ in range(120):
+              insn = listing.getInstructionAt(addr)
+              if insn is None:
+                  break
+              m = insn.getMnemonicString().lower()
+              if m.startswith("adrp") or m.startswith("ldr") or m.startswith("add"):
+                  lines.append("%s: %s" % (insn.getAddress(), insn))
+              addr = insn.getMaxAddress().next()
 
           print("Candidates: %d" % len(lines))
           control = "0x0"
