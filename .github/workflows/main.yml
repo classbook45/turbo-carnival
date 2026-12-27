@@ -21,7 +21,7 @@ jobs:
           echo "KC=$KC" >> $GITHUB_ENV
           ls -lh "$KC"
 
-      - name: Ghidra extract
+      - name: Ghidra Python extract
         run: |
           wget -q --retry-connrefused --waitretry=5 --timeout=60 -O ghidra.zip \
             https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip \
@@ -30,71 +30,62 @@ jobs:
           GHIDRA_DIR=$(find . -maxdepth 1 -type d -name 'ghidra_*_PUBLIC' | head -1)
 
           mkdir -p scripts
-          cat > scripts/ExportHostStats.java << 'EOF'
-          import ghidra.app.script.GhidraScript;
-          import ghidra.program.model.address.Address;
-          import ghidra.program.model.listing.*;
-          import ghidra.program.model.symbol.*;
-          import java.io.*;
-          import java.util.*;
-
-          public class ExportHostStats extends GhidraScript {
-              public void run() throws Exception {
-                  Address str = findBytes(null, "host_statistics64".getBytes(), null);
-                  if (str == null) { println("NO_STRING"); return; }
-                  Reference[] refs = getReferencesTo(str);
-                  if (refs.length == 0) { println("NO_XREF"); return; }
-                  Function func = getFunctionContaining(refs[0].getFromAddress());
-                  if (func == null) { println("NO_FUNC"); return; }
-
-                  List<String> lines = new ArrayList<>();
-                  InstructionIterator it = currentProgram.getListing().getInstructions(func.getBody(), true);
-                  while (it.hasNext()) {
-                      Instruction insn = it.next();
-                      String m = insn.getMnemonicString();
-                      if (m.startsWith("ADRP") || m.startsWith("LDR") || m.startsWith("ADD")) {
-                          lines.add(insn.getAddress() + ": " + insn);
-                      }
-                  }
-
-                  String control = "0x0";
-                  String data = "0x0";
-                  if (lines.size() >= 2) {
-                      control = "0x" + lines.get(lines.size()-2).split(":")[0].trim();
-                      data    = "0x" + lines.get(lines.size()-1).split(":")[0].trim();
-                  } else if (!lines.isEmpty()) {
-                      control = "0x" + lines.get(0).split(":")[0].trim();
-                  }
-
-                  PrintWriter out = new PrintWriter("profile.m");
-                  out.println("// candidates: " + lines.size());
-                  for (String l : lines) out.println("// " + l);
-                  out.println("{");
-                  out.println("    .identifier = \"ipad13,18-24A5355q\",");
-                  out.println("    .machine = \"iPad13,18\",");
-                  out.println("    .build = \"24A5355q\",");
-                  out.println("    .staticKernelBase = 0xfffffff00700c000ULL,");
-                  out.println("    .imageSize = 0x3fc8000ULL,");
-                  out.println("    .traceRingBase = 0xfffffff00af8a670ULL,");
-                  out.println("    .traceRingCounter = 0xfffffff00afa2670ULL,");
-                  out.println("    .scratchBase = 0xfffffff00af9f670ULL,");
-                  out.println("    .textExecBase = 0xfffffff00a258000ULL,");
-                  out.println("    .hostVMInfo64ControlBase = " + control + "ULL,");
-                  out.println("    .hostVMInfo64DataBase = " + data + "ULL,");
-                  out.println("    .readSinkLowPlane = 237,");
-                  out.println("    .readSinkHighPlane = 238,");
-                  out.println("    .writeLowPlane = 239,");
-                  out.println("    .writeHighPlane = 240,");
-                  out.println("},");
-                  out.close();
-                  println("Wrote profile.m");
-              }
-          }
+          cat > scripts/ExportHostStats.py << 'EOF'
+          from ghidra.program.model.listing import *
+          str_addr = findBytes(None, b"host_statistics64", None)
+          if str_addr is None:
+              print("NO_STRING")
+          else:
+              refs = getReferencesTo(str_addr)
+              if not refs:
+                  print("NO_XREF")
+              else:
+                  func = getFunctionContaining(refs[0].getFromAddress())
+                  if func is None:
+                      print("NO_FUNC")
+                  else:
+                      print("FUNC %s" % func.getEntryPoint())
+                      lines = []
+                      it = currentProgram.getListing().getInstructions(func.getBody(), True)
+                      while it.hasNext():
+                          insn = it.next()
+                          m = insn.getMnemonicString()
+                          if m.startswith("ADRP") or m.startswith("LDR") or m.startswith("ADD"):
+                              lines.append("%s: %s" % (insn.getAddress(), insn))
+                      control = "0x0"
+                      data = "0x0"
+                      if len(lines) >= 2:
+                          control = "0x" + lines[-2].split(":")[0].strip()
+                          data = "0x" + lines[-1].split(":")[0].strip()
+                      elif lines:
+                          control = "0x" + lines[0].split(":")[0].strip()
+                      with open("profile.m", "w") as out:
+                          out.write("// candidates: %d\n" % len(lines))
+                          for l in lines:
+                              out.write("// %s\n" % l)
+                          out.write("{\n")
+                          out.write('    .identifier = "ipad13,18-24A5355q",\n')
+                          out.write('    .machine = "iPad13,18",\n')
+                          out.write('    .build = "24A5355q",\n')
+                          out.write("    .staticKernelBase = 0xfffffff00700c000ULL,\n")
+                          out.write("    .imageSize = 0x3fc8000ULL,\n")
+                          out.write("    .traceRingBase = 0xfffffff00af8a670ULL,\n")
+                          out.write("    .traceRingCounter = 0xfffffff00afa2670ULL,\n")
+                          out.write("    .scratchBase = 0xfffffff00af9f670ULL,\n")
+                          out.write("    .textExecBase = 0xfffffff00a258000ULL,\n")
+                          out.write("    .hostVMInfo64ControlBase = %sULL,\n" % control)
+                          out.write("    .hostVMInfo64DataBase = %sULL,\n" % data)
+                          out.write("    .readSinkLowPlane = 237,\n")
+                          out.write("    .readSinkHighPlane = 238,\n")
+                          out.write("    .writeLowPlane = 239,\n")
+                          out.write("    .writeHighPlane = 240,\n")
+                          out.write("},\n")
+                      print("Wrote profile.m")
           EOF
 
           "$GHIDRA_DIR/support/analyzeHeadless" /tmp p \
             -import "$KC" \
-            -postScript ExportHostStats.java \
+            -postScript ExportHostStats.py \
             -scriptPath scripts \
             -noanalysis \
             -deleteProject \
