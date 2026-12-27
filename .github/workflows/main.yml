@@ -34,6 +34,20 @@ jobs:
           known = toAddr("0xfffffff00a2632bc")
           print("Force disassemble %s" % known)
           disassemble(known)
+          print("Force disassemble %s" % known)
+disassemble(known)
+
+listing = currentProgram.getListing()
+addr = known
+print("--- first 30 instructions ---")
+for i in range(30):
+    insn = listing.getInstructionAt(addr)
+    if insn is None:
+        print("No instruction at %s" % addr)
+        break
+    print("%s: %s" % (insn.getAddress(), insn))
+    addr = insn.getMaxAddress().next()
+print("--- end debug ---")
           func = getFunctionContaining(known)
           if func is None:
               createFunction(known, "host_stats_candidate")
