@@ -31,7 +31,7 @@ jobs:
 
           mkdir -p scripts
           cat > scripts/ExportHostStats.py << 'EOF'
-          known = toAddr(0xfffffff00a2632bc)
+          known = toAddr("0xfffffff00a2632bc")
           print("Force disassemble %s" % known)
           disassemble(known)
           func = getFunctionContaining(known)
