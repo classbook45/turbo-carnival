@@ -30,6 +30,17 @@ jobs:
           GHIDRA_DIR=$(find . -maxdepth 1 -type d -name 'ghidra_*_PUBLIC' | head -1)
 
           mkdir -p scripts
+          cat > scripts/DisableBadAnalyzer.py << 'EOF'
+          from ghidra.app.plugin.core.analysis import AutoAnalysisManager
+          mgr = AutoAnalysisManager.getAnalysisManager(currentProgram)
+          analyzer = mgr.getAnalyzer("Function Start Search")
+          if analyzer is not None:
+              analyzer.setEnabled(False)
+              print("Disabled Function Start Search")
+          else:
+              print("Analyzer not found")
+          EOF
+
           cat > scripts/ExportHostStats.py << 'EOF'
           str_addr = findBytes(currentProgram.getMinAddress(), "host_statistics64")
           if str_addr is None:
@@ -84,6 +95,7 @@ jobs:
 
           "$GHIDRA_DIR/support/analyzeHeadless" /tmp p \
             -import "$KC" \
+            -preScript DisableBadAnalyzer.py \
             -postScript ExportHostStats.py \
             -scriptPath scripts \
             -analysisTimeoutPerFile 600 \
