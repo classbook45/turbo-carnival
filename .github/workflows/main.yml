@@ -23,8 +23,13 @@ jobs:
 
       - name: Ghidra + smarter extract
         run: |
-          wget -q https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.2_build/ghidra_11.2_PUBLIC_20241105.zip
-          unzip -q ghidra_*.zip
+          wget -q --retry-connrefused --waitretry=5 --timeout=60 -O ghidra.zip \
+            https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip \
+            || wget -q -O ghidra.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.0.3_build/ghidra_11.0.3_PUBLIC_20240410.zip
+          unzip -q ghidra.zip
+          GHIDRA_DIR=$(find . -maxdepth 1 -type d -name 'ghidra_*_PUBLIC' | head -1)
+          echo "GHIDRA=$GHIDRA_DIR" >> $GITHUB_ENV
+
           cat > ExportHostStats.java << 'EOF'
           import ghidra.app.script.GhidraScript;
           import ghidra.program.model.address.Address;
@@ -42,29 +47,28 @@ jobs:
                   Function func = getFunctionContaining(refs[0].getFromAddress());
                   if (func == null) return;
 
-                  List<String> adrpLines = new ArrayList<>();
+                  List<String> lines = new ArrayList<>();
                   InstructionIterator it = currentProgram.getListing().getInstructions(func.getBody(), true);
                   while (it.hasNext()) {
                       Instruction insn = it.next();
-                      String mnem = insn.getMnemonicString();
-                      if (mnem.startsWith("ADRP") || mnem.startsWith("LDR") || mnem.startsWith("ADD")) {
-                          adrpLines.add(insn.getAddress() + ": " + insn);
+                      String m = insn.getMnemonicString();
+                      if (m.startsWith("ADRP") || m.startsWith("LDR") || m.startsWith("ADD")) {
+                          lines.add(insn.getAddress() + ": " + insn);
                       }
                   }
 
-                  // Prefer later ADRPs (often the cache ones) 
                   String control = "0x0";
                   String data = "0x0";
-                  if (adrpLines.size() >= 2) {
-                      control = "0x" + adrpLines.get(adrpLines.size()-2).split(":")[0].trim();
-                      data    = "0x" + adrpLines.get(adrpLines.size()-1).split(":")[0].trim();
-                  } else if (adrpLines.size() == 1) {
-                      control = "0x" + adrpLines.get(0).split(":")[0].trim();
+                  if (lines.size() >= 2) {
+                      control = "0x" + lines.get(lines.size()-2).split(":")[0].trim();
+                      data    = "0x" + lines.get(lines.size()-1).split(":")[0].trim();
+                  } else if (!lines.isEmpty()) {
+                      control = "0x" + lines.get(0).split(":")[0].trim();
                   }
 
                   PrintWriter out = new PrintWriter("profile.m");
-                  out.println("// Candidates found: " + adrpLines.size());
-                  for (String l : adrpLines) out.println("// " + l);
+                  out.println("// ADRP/LDR/ADD candidates: " + lines.size());
+                  for (String l : lines) out.println("// " + l);
                   out.println("{");
                   out.println("    .identifier = \"ipad13,18-24A5355q\",");
                   out.println("    .machine = \"iPad13,18\",");
@@ -83,11 +87,12 @@ jobs:
                   out.println("    .writeHighPlane = 240,");
                   out.println("},");
                   out.close();
-                  println("DONE candidates=" + adrpLines.size());
+                  println("Wrote profile.m");
               }
           }
           EOF
-          ./ghidra_11.2_PUBLIC/support/analyzeHeadless /tmp p \
+
+          "$GHIDRA_DIR/support/analyzeHeadless" /tmp p \
             -import "$KC" \
             -postScript ExportHostStats.java \
             -scriptPath . \
@@ -98,3 +103,4 @@ jobs:
         with:
           name: profile.m
           path: profile.m
+  
