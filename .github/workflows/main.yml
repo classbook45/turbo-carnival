@@ -1,4 +1,4 @@
-name: idk
+name: IPSW to real profile.m
 
 on: workflow_dispatch
 
@@ -21,7 +21,7 @@ jobs:
           echo "KC=$KC" >> $GITHUB_ENV
           ls -lh "$KC"
 
-      - name: Ghidra manual scan
+      - name: Ghidra forced disassemble
         run: |
           wget -q --retry-connrefused --waitretry=5 --timeout=60 -O ghidra.zip \
             https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip \
@@ -31,55 +31,65 @@ jobs:
 
           mkdir -p scripts
           cat > scripts/ExportHostStats.py << 'EOF'
-          str_addr = findBytes(currentProgram.getMinAddress(), "host_statistics64")
-          if str_addr is None:
-              print("NO_STRING")
+          known = toAddr(0xfffffff00a2632bc)
+          print("Force disassemble %s" % known)
+          disassemble(known)
+          func = getFunctionContaining(known)
+          if func is None:
+              createFunction(known, "host_stats_candidate")
+              func = getFunctionContaining(known)
+
+          lines = []
+          if func is not None:
+              it = currentProgram.getListing().getInstructions(func.getBody(), True)
+              while it.hasNext():
+                  insn = it.next()
+                  m = insn.getMnemonicString()
+                  if m.startswith("ADRP") or m.startswith("LDR") or m.startswith("ADD"):
+                      lines.append("%s: %s" % (insn.getAddress(), insn))
           else:
-              print("STRING_AT %s" % str_addr)
-              lines = []
               listing = currentProgram.getListing()
-              addr = str_addr.subtract(0x200000)
-              end = str_addr.add(0x200000)
-              count = 0
-              while addr is not None and addr.compareTo(end) < 0 and count < 100:
+              addr = known
+              for _ in range(100):
                   insn = listing.getInstructionAt(addr)
-                  if insn is not None:
-                      m = insn.getMnemonicString()
-                      if m.startswith("ADRP") or m.startswith("LDR"):
-                          lines.append("%s: %s" % (insn.getAddress(), insn))
-                          count += 1
-                      addr = insn.getMaxAddress().next()
-                  else:
-                      addr = addr.next()
-              control = "0x0"
-              data = "0x0"
-              if len(lines) >= 2:
-                  control = "0x" + lines[-2].split(":")[0].strip()
-                  data = "0x" + lines[-1].split(":")[0].strip()
-              elif lines:
-                  control = "0x" + lines[0].split(":")[0].strip()
-              with open("profile.m", "w") as out:
-                  out.write("// manual scan candidates: %d\n" % len(lines))
-                  for l in lines:
-                      out.write("// %s\n" % l)
-                  out.write("{\n")
-                  out.write('    .identifier = "ipad13,18-24A5355q",\n')
-                  out.write('    .machine = "iPad13,18",\n')
-                  out.write('    .build = "24A5355q",\n')
-                  out.write("    .staticKernelBase = 0xfffffff00700c000ULL,\n")
-                  out.write("    .imageSize = 0x3fc8000ULL,\n")
-                  out.write("    .traceRingBase = 0xfffffff00af8a670ULL,\n")
-                  out.write("    .traceRingCounter = 0xfffffff00afa2670ULL,\n")
-                  out.write("    .scratchBase = 0xfffffff00af9f670ULL,\n")
-                  out.write("    .textExecBase = 0xfffffff00a258000ULL,\n")
-                  out.write("    .hostVMInfo64ControlBase = %sULL,\n" % control)
-                  out.write("    .hostVMInfo64DataBase = %sULL,\n" % data)
-                  out.write("    .readSinkLowPlane = 237,\n")
-                  out.write("    .readSinkHighPlane = 238,\n")
-                  out.write("    .writeLowPlane = 239,\n")
-                  out.write("    .writeHighPlane = 240,\n")
-                  out.write("},\n")
-              print("Wrote profile.m")
+                  if insn is None:
+                      break
+                  m = insn.getMnemonicString()
+                  if m.startswith("ADRP") or m.startswith("LDR") or m.startswith("ADD"):
+                      lines.append("%s: %s" % (insn.getAddress(), insn))
+                  addr = insn.getMaxAddress().next()
+
+          print("Candidates: %d" % len(lines))
+          control = "0x0"
+          data = "0x0"
+          if len(lines) >= 2:
+              control = "0x" + lines[-2].split(":")[0].strip()
+              data = "0x" + lines[-1].split(":")[0].strip()
+          elif lines:
+              control = "0x" + lines[0].split(":")[0].strip()
+
+          with open("profile.m", "w") as out:
+              out.write("// forced disasm candidates: %d\n" % len(lines))
+              for l in lines:
+                  out.write("// %s\n" % l)
+              out.write("{\n")
+              out.write('    .identifier = "ipad13,18-24A5355q",\n')
+              out.write('    .machine = "iPad13,18",\n')
+              out.write('    .build = "24A5355q",\n')
+              out.write("    .staticKernelBase = 0xfffffff00700c000ULL,\n")
+              out.write("    .imageSize = 0x3fc8000ULL,\n")
+              out.write("    .traceRingBase = 0xfffffff00af8a670ULL,\n")
+              out.write("    .traceRingCounter = 0xfffffff00afa2670ULL,\n")
+              out.write("    .scratchBase = 0xfffffff00af9f670ULL,\n")
+              out.write("    .textExecBase = 0xfffffff00a258000ULL,\n")
+              out.write("    .hostVMInfo64ControlBase = %sULL,\n" % control)
+              out.write("    .hostVMInfo64DataBase = %sULL,\n" % data)
+              out.write("    .readSinkLowPlane = 237,\n")
+              out.write("    .readSinkHighPlane = 238,\n")
+              out.write("    .writeLowPlane = 239,\n")
+              out.write("    .writeHighPlane = 240,\n")
+              out.write("},\n")
+          print("Wrote profile.m")
           EOF
 
           "$GHIDRA_DIR/support/analyzeHeadless" /tmp p \
