@@ -1,3 +1,4 @@
+
 name: IPSW to real profile.m
 
 on: workflow_dispatch
@@ -31,8 +32,7 @@ jobs:
 
           mkdir -p scripts
           cat > scripts/ExportHostStats.py << 'EOF'
-          from ghidra.program.model.listing import *
-          str_addr = findBytes(None, b"host_statistics64", None)
+          str_addr = findBytes(currentProgram.getMinAddress(), "host_statistics64")
           if str_addr is None:
               print("NO_STRING")
           else:
