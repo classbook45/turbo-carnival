@@ -21,7 +21,7 @@ jobs:
           echo "KC=$KC" >> $GITHUB_ENV
           ls -lh "$KC"
 
-      - name: Ghidra noanalysis extract
+      - name: Ghidra extract
         run: |
           wget -q --retry-connrefused --waitretry=5 --timeout=60 -O ghidra.zip \
             https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.1.2_build/ghidra_11.1.2_PUBLIC_20240709.zip \
@@ -29,7 +29,8 @@ jobs:
           unzip -q ghidra.zip
           GHIDRA_DIR=$(find . -maxdepth 1 -type d -name 'ghidra_*_PUBLIC' | head -1)
 
-          cat > ExportHostStats.java << 'EOF'
+          mkdir -p scripts
+          cat > scripts/ExportHostStats.java << 'EOF'
           import ghidra.app.script.GhidraScript;
           import ghidra.program.model.address.Address;
           import ghidra.program.model.listing.*;
@@ -94,7 +95,7 @@ jobs:
           "$GHIDRA_DIR/support/analyzeHeadless" /tmp p \
             -import "$KC" \
             -postScript ExportHostStats.java \
-            -scriptPath . \
+            -scriptPath scripts \
             -noanalysis \
             -deleteProject \
             || true
